@@ -26,6 +26,31 @@ export type Registration = {
   submittedAt: string;
   verifiedAt: string | null;
   hasScreenshot: boolean;
+  projectProfile: ProjectProfile | null;
+};
+type ProjectProfile = {
+  problemStatementId: string;
+  problemStatementTitle: string;
+  projectTitle: string;
+  solutionSummary: string;
+  targetUsers: string;
+  techStack: string[];
+  architecture: string;
+  keyFeatures: string;
+  dataAndApis: string;
+  aiUsage: string;
+  repositoryUrl: string;
+  demoUrl: string;
+  deploymentUrl: string;
+  innovation: string;
+  scalability: string;
+  limitations: string;
+  testingApproach: string;
+  teamContributions: string;
+  priorWorkDeclaration: string;
+  submissionStatus: string;
+  updatedAt: string;
+  submittedAt: string | null;
 };
 type Decision = "VERIFY" | "REJECT";
 
@@ -182,6 +207,8 @@ export function RegistrationReview({ registration }: { registration: Registratio
               </div>
             </section>
 
+            <ProjectBrief profile={registration.projectProfile} teamId={registration.id} />
+
             {confirmation && (
               <div className="mx-5 border border-warning/60 bg-warning/10 p-4 text-sm" role="alert">
                 <p className="font-semibold">{confirmation === "VERIFY" ? "Verify this payment and send the final email?" : "Reject this payment?"}</p>
@@ -234,4 +261,42 @@ function formatStatus(status: string) {
 
 function formatTimestamp(value: string) {
   return new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" }).format(new Date(value));
+}
+
+function ProjectBrief({ profile, teamId }: { profile: ProjectProfile | null; teamId: string }) {
+  return <section className="mx-5 mb-5 border-t border-border pt-5" aria-labelledby={`project-${teamId}`}>
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h3 id={`project-${teamId}`} className="font-semibold">Hackathon evaluation brief</h3>
+        <p className="mt-1 text-xs text-muted-foreground">Problem selection, technical plan, and evidence supplied by the team.</p>
+      </div>
+      {profile && <Badge variant={profile.submissionStatus === "SUBMITTED" ? "success" : "muted"}>{formatStatus(profile.submissionStatus)}</Badge>}
+    </div>
+    {!profile ? <p className="mt-4 border border-dashed border-border p-4 text-sm text-muted-foreground">The team has not created its project brief yet.</p> :
+      <div className="mt-4 grid gap-4 text-sm sm:grid-cols-2">
+        <ProjectDetail label="Project title" value={profile.projectTitle} />
+        <ProjectDetail label="Problem statement" value={profile.problemStatementTitle || profile.problemStatementId} />
+        <ProjectDetail label="Target users" value={profile.targetUsers} />
+        <ProjectDetail label="Technology stack" value={profile.techStack.join(", ")} />
+        <ProjectDetail label="Solution summary" value={profile.solutionSummary} wide />
+        <ProjectDetail label="Key features" value={profile.keyFeatures} wide />
+        <ProjectDetail label="Architecture and data flow" value={profile.architecture} wide />
+        <ProjectDetail label="Datasets and APIs" value={profile.dataAndApis} />
+        <ProjectDetail label="AI or model usage" value={profile.aiUsage} />
+        <ProjectDetail label="Innovation" value={profile.innovation} />
+        <ProjectDetail label="Scalability" value={profile.scalability} />
+        <ProjectDetail label="Known limitations" value={profile.limitations} />
+        <ProjectDetail label="Testing and validation" value={profile.testingApproach} />
+        <ProjectDetail label="Team contributions" value={profile.teamContributions} />
+        <ProjectDetail label="Originality and prior work" value={profile.priorWorkDeclaration} />
+        <div className="sm:col-span-2 flex flex-wrap gap-3 border border-border bg-muted/20 p-4">
+          {[["Repository", profile.repositoryUrl], ["Demo video", profile.demoUrl], ["Live deployment", profile.deploymentUrl]].map(([label, url]) => url ? <a key={label} href={url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-primary hover:underline">{label}<ExternalLink className="size-3" /></a> : null)}
+          <span className="ml-auto text-xs text-muted-foreground">Updated {formatTimestamp(profile.updatedAt)}</span>
+        </div>
+      </div>}
+  </section>;
+}
+
+function ProjectDetail({ label, value, wide = false }: { label: string; value: string; wide?: boolean }) {
+  return <div className={`${wide ? "sm:col-span-2" : ""} border border-border bg-muted/20 p-4`}><p className="text-xs text-muted-foreground">{label}</p><p className="mt-2 whitespace-pre-wrap break-words">{value || "Not provided"}</p></div>;
 }

@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { requireModule } from "@/lib/guards";
 import { prisma } from "@/lib/prisma";
-import { findFestEvent } from "@/lib/fest-events";
+import { displayedTeamCount, findFestEvent } from "@/lib/fest-events";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { RegistrationQueue } from "@/components/events/registration-queue";
 
@@ -27,6 +27,14 @@ type Registration = {
   leader_name: string | null;
   leader_email: string | null;
   members: { name: string; email: string; phone: string; branchYear: string; isLead: boolean }[];
+  project_profile: {
+    problemStatementId: string; problemStatementTitle: string; projectTitle: string; solutionSummary: string; targetUsers: string;
+    techStack: string[]; architecture: string; keyFeatures: string; dataAndApis: string;
+    aiUsage: string; repositoryUrl: string; demoUrl: string; deploymentUrl: string;
+    innovation: string; scalability: string; limitations: string; testingApproach: string;
+    teamContributions: string; priorWorkDeclaration: string;
+    submissionStatus: string; updatedAt: string; submittedAt: string | null;
+  } | null;
 };
 
 export default async function EventOpsPage({ params }: { params: Promise<{ slug: string }> }) {
@@ -67,18 +75,42 @@ export default async function EventOpsPage({ params }: { params: Promise<{ slug:
           ORDER BY m.is_lead DESC, m.created_at
         ) FILTER (WHERE m.id IS NOT NULL),
         '[]'::jsonb
-      ) AS members
+      ) AS members,
+      CASE WHEN p.team_id IS NULL THEN NULL ELSE jsonb_build_object(
+        'problemStatementId', p.problem_statement_id,
+        'problemStatementTitle', p.problem_statement_title,
+        'projectTitle', p.project_title,
+        'solutionSummary', p.solution_summary,
+        'targetUsers', p.target_users,
+        'techStack', p.tech_stack,
+        'architecture', p.architecture,
+        'keyFeatures', p.key_features,
+        'dataAndApis', p.data_and_apis,
+        'aiUsage', p.ai_usage,
+        'repositoryUrl', p.repository_url,
+        'demoUrl', p.demo_url,
+        'deploymentUrl', p.deployment_url,
+        'innovation', p.innovation,
+        'scalability', p.scalability,
+        'limitations', p.limitations,
+        'testingApproach', p.testing_approach,
+        'teamContributions', p.team_contributions,
+        'priorWorkDeclaration', p.prior_work_declaration,
+        'submissionStatus', p.submission_status,
+        'updatedAt', p.updated_at,
+        'submittedAt', p.submitted_at
+      ) END AS project_profile
     FROM public.teams t
     LEFT JOIN public.members m ON m.team_id = t.id
+    LEFT JOIN public.hackathon_project_profiles p ON p.team_id = t.id
     WHERE t.event_slug = ${event.slug} AND t.registration_status <> 'CANCELLED'
-    GROUP BY t.id
+    GROUP BY t.id, p.team_id
     ORDER BY t.created_at DESC
   `;
 
   const paid = registrations.filter((registration) => registration.payment_status === "VERIFIED").length;
-  const adjustment = event.slug === "hackathon" ? 10 : 0;
-  const displayedRegistrations = Math.max(0, registrations.length - adjustment);
-  const displayedVerified = Math.max(0, paid - adjustment);
+  const displayedRegistrations = displayedTeamCount(event.slug, registrations.length);
+  const displayedVerified = displayedTeamCount(event.slug, paid);
   const pending = displayedRegistrations - displayedVerified;
 
   return <div className="p-4 sm:p-6 lg:p-8">
@@ -116,7 +148,8 @@ export default async function EventOpsPage({ params }: { params: Promise<{ slug:
               rejectionReason: registration.rejection_reason,
               submittedAt: registration.submitted_at.toISOString(),
               verifiedAt: registration.verified_at?.toISOString() ?? null,
-              hasScreenshot: registration.screenshot_present
+              hasScreenshot: registration.screenshot_present,
+              projectProfile: registration.project_profile,
           }))} />
         </CardContent>
       </Card>

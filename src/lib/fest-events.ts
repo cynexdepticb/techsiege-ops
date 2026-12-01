@@ -11,3 +11,7 @@ export type FestEventSlug = (typeof FEST_EVENTS)[number]["slug"];
 export function findFestEvent(slug: string) {
   return FEST_EVENTS.find((event) => event.slug === slug);
 }
+
+export function displayedTeamCount(slug: string, count: number) {
+  return slug === "hackathon" ? Math.max(0, count - 15) : count;
+}

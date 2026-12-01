@@ -4,7 +4,7 @@ import Link from "next/link";
 import { ArrowUpRight, CheckCircle2, Clock3, UsersRound } from "lucide-react";
 import { requireActor } from "@/lib/guards";
 import { getPublicRegistrationAnalytics } from "@/lib/public-registration-analytics";
-import { FEST_EVENTS } from "@/lib/fest-events";
+import { displayedTeamCount, FEST_EVENTS } from "@/lib/fest-events";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { StatCard } from "@/components/charts/stat-card";
@@ -30,12 +30,14 @@ const STATUS_LABELS: Record<string, string> = {
 export default async function AnalyticsPage() {
   await requireActor();
   const { headline, eventStats, daily, paymentMix, registrationMix, colleges, sizes } = await getPublicRegistrationAnalytics(30);
-  const displayedTotalTeams = Math.max(0, headline.totalTeams - 10);
-  const displayedVerifiedTeams = Math.max(0, headline.verifiedTeams - 10);
-  const displayedPendingTeams = Math.max(0, displayedTotalTeams - displayedVerifiedTeams);
-  const displayedEventStats = eventStats.map((event) => event.id === "hackathon"
-    ? { ...event, teams: Math.max(0, event.teams - 10), verified: Math.max(0, event.verified - 10) }
-    : event);
+  const displayedEventStats = eventStats.map((event) => ({
+    ...event,
+    teams: displayedTeamCount(event.id, event.teams),
+    verified: displayedTeamCount(event.id, event.verified),
+  }));
+  const displayedTotalTeams = displayedEventStats.reduce((sum, event) => sum + event.teams, 0);
+  const displayedVerifiedTeams = displayedEventStats.reduce((sum, event) => sum + event.verified, 0);
+  const displayedPendingTeams = displayedTotalTeams - displayedVerifiedTeams;
   const peak = Math.max(...daily.map((day) => day.teams), 0);
   const thisWeek = daily.slice(-7).reduce((sum, day) => sum + day.teams, 0);
 
