@@ -6,6 +6,7 @@ import { CheckCircle2, ExternalLink, ImageOff, Loader2, Maximize2, XCircle } fro
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { RegistrationEditForm } from "./registration-edit-form";
 
 export type Registration = {
   id: string;
@@ -17,7 +18,9 @@ export type Registration = {
   leaderEmail: string | null;
   trackId: string;
   memberCount: number;
-  members: { name: string; email: string; phone: string; branchYear: string; isLead: boolean }[];
+  minMembers: number;
+  maxMembers: number;
+  members: { id: string; name: string; email: string; phone: string; branchYear: string; isLead: boolean }[];
   registrationStatus: string;
   paymentStatus: string;
   paymentReference: string;
@@ -61,9 +64,11 @@ export function RegistrationReview({ registration }: { registration: Registratio
   const [error, setError] = useState("");
   const [confirmation, setConfirmation] = useState<Decision | null>(null);
   const [receiptFailed, setReceiptFailed] = useState(false);
+  const [editing, setEditing] = useState(false);
   const screenshotUrl = `/api/admin/event-registrations/${registration.id}/screenshot`;
 
   function close() {
+    setEditing(false);
     setConfirmation(null);
     setOpen(false);
   }
@@ -118,10 +123,28 @@ export function RegistrationReview({ registration }: { registration: Registratio
                 <h2 className="mt-2 text-xl font-semibold">{registration.teamName}</h2>
                 <p className="mt-1 font-mono text-sm text-muted-foreground">{registration.teamCode}</p>
               </div>
-              <button type="button" onClick={close} className="text-sm text-muted-foreground hover:text-foreground" disabled={busy !== null}>
-                Close
-              </button>
+              <div className="flex items-center gap-4">
+                {!editing && (
+                  <button type="button" onClick={() => setEditing(true)} className="text-sm font-medium text-primary hover:underline" disabled={busy !== null}>
+                    Edit members
+                  </button>
+                )}
+                <button type="button" onClick={close} className="text-sm text-muted-foreground hover:text-foreground" disabled={busy !== null}>
+                  Close
+                </button>
+              </div>
             </div>
+
+            {editing ? (
+              <RegistrationEditForm
+                registrationId={registration.id}
+                members={registration.members}
+                minMembers={registration.minMembers}
+                maxMembers={registration.maxMembers}
+                onCancel={() => setEditing(false)}
+                onSaved={() => setEditing(false)}
+              />
+            ) : (<>
 
             <div className="grid gap-6 p-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(17rem,.85fr)]">
               <div>
@@ -235,6 +258,7 @@ export function RegistrationReview({ registration }: { registration: Registratio
                 </>
               )}
             </div>
+            </>)}
           </div>
         </div>
       )}

@@ -24,14 +24,16 @@ export function siteOrigin(): string {
   return `http://localhost:${process.env.PORT ?? 3100}`;
 }
 
-/** Judging rubric — weights must sum to 1. */
+/**
+ * Hackathon judging rubric — weights must sum to 1. The five criteria mirror
+ * the public Hackathon page, equally weighted. Change weights here only.
+ */
 export const CRITERIA = [
-  { key: "agenticCapability", label: "Agentic Capability", weight: 0.25, hint: "Tool use, planning, autonomy, failure handling" },
-  { key: "innovation", label: "Innovation", weight: 0.2, hint: "Originality of the approach" },
-  { key: "technicalImplementation", label: "Technical Implementation", weight: 0.2, hint: "Code quality, architecture, working demo" },
-  { key: "problemRelevance", label: "Problem Relevance & Clarity", weight: 0.15, hint: "Is the problem real and well framed?" },
-  { key: "userExperience", label: "User Experience", weight: 0.1, hint: "Usability of the final surface" },
-  { key: "demoPresentation", label: "Demo & Presentation", weight: 0.1, hint: "Clarity and delivery of the demo" },
+  { key: "workingPrototype", label: "Working prototype", weight: 0.2, hint: "Does it run end to end?" },
+  { key: "feasibleSolution", label: "Feasible solution", weight: 0.2, hint: "Could this realistically be built and used?" },
+  { key: "techStack", label: "Appropriate tech stack", weight: 0.2, hint: "Right tools, sound architecture" },
+  { key: "clearExplanation", label: "Clear explanation", weight: 0.2, hint: "Problem, approach and decisions explained well" },
+  { key: "presentation", label: "Presentation", weight: 0.2, hint: "Delivery and demo quality" },
 ] as const;
 
 export type CriterionKey = (typeof CRITERIA)[number]["key"];

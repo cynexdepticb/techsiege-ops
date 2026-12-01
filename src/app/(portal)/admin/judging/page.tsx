@@ -10,15 +10,20 @@ import { MeterBar } from "@/components/charts/stat-card";
 import { CRITERIA } from "@/lib/site";
 import { formatNumber } from "@/lib/utils";
 import { SCREENING_LABEL, SCREENING_VARIANT } from "@/lib/labels";
-import { Gavel, Scale, Trophy, Users } from "lucide-react";
+import { readCriteria } from "@/lib/scoring";
+import { isJudgingLocked } from "@/lib/judging";
+import { EvaluatorManager } from "@/components/judge/evaluator-manager";
+import { RubricGuide } from "@/components/judge/rubric-guide";
+import { LockToggle, OverrideForm } from "@/components/judge/judging-controls";
+import { Download, Gavel, Scale, Trophy, Users } from "lucide-react";
 
 export const metadata: Metadata = { title: "Judging" };
 export const dynamic = "force-dynamic";
 
 export default async function JudgingPage() {
-  await requireModule("judging");
+  const actor = await requireModule("judging");
 
-  const [teams, judges] = await Promise.all([
+  const [teams, judges, locked, tracks, trackAssigns] = await Promise.all([
     prisma.team.findMany({
       where: { status: { not: "DISQUALIFIED" } },
       select: {
@@ -30,12 +35,10 @@ export default async function JudgingPage() {
         scores: {
           select: {
             totalWeightedScore: true,
-            agenticCapability: true,
-            innovation: true,
-            technicalImplementation: true,
-            problemRelevance: true,
-            userExperience: true,
-            demoPresentation: true,
+            id: true,
+            criteria: true,
+            comments: true,
+            overriddenById: true,
             judge: { select: { id: true, name: true } },
           },
         },
@@ -43,7 +46,18 @@ export default async function JudgingPage() {
     }),
     prisma.panelMember.findMany({
       where: { kind: "JUDGE", active: true },
-      select: { id: true, name: true, _count: { select: { scores: true } } },
+      select: { id: true, name: true, email: true, userId: true, active: true, _count: { select: { scores: true } } },
+      orderBy: { name: "asc" },
+    }),
+    isJudgingLocked(),
+    prisma.track.findMany({
+      where: { active: true },
+      orderBy: { sortOrder: "asc" },
+      select: { id: true, name: true, _count: { select: { teams: true } } },
+    }),
+    prisma.assignment.findMany({
+      where: { trackId: { not: null }, panel: { kind: "JUDGE" } },
+      select: { id: true, panelId: true, trackId: true },
     }),
   ]);
 
@@ -54,7 +68,7 @@ export default async function JudgingPage() {
       const avg = n > 0 ? t.scores.reduce((s, x) => s + x.totalWeightedScore, 0) / n : null;
       // Per-criterion means, so the leaderboard explains *why* a team leads.
       const criteriaMeans = CRITERIA.map((c) => {
-        const vals = t.scores.map((s) => s[c.key] as number);
+        const vals = t.scores.map((s) => readCriteria(s.criteria)[c.key] ?? 0);
         return {
           ...c,
           mean: vals.length > 0 ? vals.reduce((a, b) => a + b, 0) / vals.length : 0,
@@ -72,7 +86,7 @@ export default async function JudgingPage() {
 
   /* Criterion averages across every team, for the rubric health check. */
   const rubricAverages = CRITERIA.map((c) => {
-    const all = teams.flatMap((t) => t.scores.map((s) => s[c.key] as number));
+    const all = teams.flatMap((t) => t.scores.map((s) => readCriteria(s.criteria)[c.key] ?? 0));
     return {
       ...c,
       mean: all.length > 0 ? all.reduce((a, b) => a + b, 0) / all.length : 0,
@@ -84,8 +98,25 @@ export default async function JudgingPage() {
     <div className="p-4 sm:p-6 lg:p-8">
       <PageHeader
         title="Judging"
-        description="Weighted leaderboard. Scores are 0–10 per criterion, combined using the published rubric weights."
+        description="Hackathon leaderboard. Scores are 0–10 per criterion, combined using the rubric weights."
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <a
+              href="/api/admin/judging/export"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border px-3 text-sm hover:bg-muted"
+            >
+              <Download className="size-4" /> Export CSV
+            </a>
+            <LockToggle locked={locked} />
+          </div>
+        }
       />
+
+      {locked ? (
+        <p className="mb-4 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">
+          Judging is finalised — judges can no longer edit scores. Admin overrides below still work.
+        </p>
+      ) : null}
 
       <div className="mb-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
@@ -295,6 +326,52 @@ export default async function JudgingPage() {
           </Card>
         </div>
       </div>
+
+      {actor.role === "SUPER_ADMIN" ? (
+        <EvaluatorManager
+          evaluators={judges.map((j) => ({
+            id: j.id,
+            name: j.name,
+            email: j.email,
+            userId: j.userId,
+            active: j.active,
+            scores: j._count.scores,
+            trackAssignments: Object.fromEntries(
+              trackAssigns.filter((a) => a.panelId === j.id).map((a) => [a.trackId!, a.id]),
+            ),
+          }))}
+          tracks={tracks.map((t) => ({ id: t.id, name: t.name, teams: t._count.teams }))}
+        />
+      ) : null}
+
+      <div className="mt-4">
+        <RubricGuide />
+      </div>
+
+      <Card className="mt-4">
+        <CardHeader>
+          <CardTitle>Enter or correct a score</CardTitle>
+          <CardDescription>
+            Admin override on a judge&apos;s behalf. Recorded in the audit log, works after judging is finalised.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <OverrideForm
+            judges={judges.map((j) => ({ id: j.id, name: j.name }))}
+            teams={teams.map((t) => ({ id: t.id, name: t.name }))}
+            scores={teams.flatMap((t) =>
+              t.scores.map((s) => ({
+                id: s.id,
+                judgeId: s.judge.id,
+                teamId: t.id,
+                total: s.totalWeightedScore,
+                comments: s.comments,
+                values: readCriteria(s.criteria),
+              })),
+            )}
+          />
+        </CardContent>
+      </Card>
 
       <p className="mt-4 flex items-center gap-1.5 text-xs text-muted-foreground">
         <Scale className="size-3.5" />

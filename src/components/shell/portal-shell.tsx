@@ -24,14 +24,14 @@ export function PortalShell({
     <div className="min-h-dvh">
       <header className="sticky top-0 z-20 border-b bg-background/95 backdrop-blur">
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3">
-          <div className="flex items-center gap-3">
-            <span className="inline-flex size-8 items-center justify-center rounded-full bg-primary/15 text-xs font-semibold text-primary">
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/15 text-xs font-semibold text-primary">
               {initials(name)}
             </span>
             <div className="min-w-0">
               <div className="truncate text-sm font-medium">{name}</div>
               <div className="truncate text-xs text-muted-foreground">
-                {roleLabel} · {email}
+                {roleLabel}<span className="hidden sm:inline"> · {email}</span>
               </div>
             </div>
           </div>

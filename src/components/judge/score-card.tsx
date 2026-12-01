@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { CRITERIA, SCORE_MAX, SCORE_MIN, type CriterionKey } from "@/lib/site";
+import { RUBRIC, SCORE_BANDS, bandIndex } from "@/lib/rubric";
 import { toast } from "sonner";
 import { Save } from "lucide-react";
 
@@ -13,7 +14,7 @@ export type ExistingScore = {
   id: string;
   total: number;
   comments: string;
-  values: Record<CriterionKey, number>;
+  values: Partial<Record<CriterionKey, number>>;
 };
 
 /**
@@ -30,19 +31,29 @@ export function ScoreCard({
   teamId,
   teamName,
   existing,
+  locked = false,
+  judgeId,
 }: {
   teamId: string;
   teamName: string;
   existing: ExistingScore | null;
+  /** Judging finalised: the form is read-only for judges. */
+  locked?: boolean;
+  /** Set by the admin override form: saves on this judge's behalf. */
+  judgeId?: string;
 }) {
   const router = useRouter();
   const [values, setValues] = useState<Record<string, number | null>>(() =>
     Object.fromEntries(
-      CRITERIA.map((c) => [c.key, existing ? existing.values[c.key] : null]),
+      CRITERIA.map((c) => [c.key, existing?.values[c.key] ?? null]),
     ) as Record<CriterionKey, number | null>,
   );
   const [comments, setComments] = useState(existing?.comments ?? "");
   const [busy, setBusy] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  // A judge's own submission is final; only the admin override (judgeId set)
+  // may reopen an existing score.
+  const readOnly = locked || (Boolean(existing) && !judgeId);
 
   const total = useMemo(
     () =>
@@ -59,19 +70,21 @@ export function ScoreCard({
   async function save() {
     setBusy(true);
     try {
-      const res = await fetch("/api/judge/scores", {
+      const res = await fetch(judgeId ? "/api/admin/scores" : "/api/judge/scores", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ teamId, comments, ...values }),
+        body: JSON.stringify({ teamId, comments, ...values, ...(judgeId ? { judgeId } : {}) }),
       });
       const data = await res.json();
       if (!res.ok || !data.ok) {
         const first = data.fields ? Object.values(data.fields)[0] : null;
         throw new Error(String(first ?? data.error ?? "Could not save the score."));
       }
+      setConfirming(false);
       toast.success(`Scored ${teamName}`);
       router.refresh();
     } catch (e) {
+      setConfirming(false);
       toast.error(e instanceof Error ? e.message : "Could not save the score.");
     } finally {
       setBusy(false);
@@ -80,33 +93,55 @@ export function ScoreCard({
 
   return (
     <div className="space-y-4 rounded-lg border p-3">
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid gap-5 sm:grid-cols-2 sm:gap-3">
         {CRITERIA.map((c) => (
           <div key={c.key} className="space-y-1.5">
             <div className="flex items-baseline justify-between gap-2">
-              <Label htmlFor={`${teamId}-${c.key}`} className="text-xs">
+              <Label className="text-sm sm:text-xs">
                 {c.label}
               </Label>
               <span className="text-[11px] text-muted-foreground">
                 {Math.round(c.weight * 100)}%
               </span>
             </div>
-            <input
-              id={`${teamId}-${c.key}`}
-              type="range"
-              min={SCORE_MIN}
-              max={SCORE_MAX}
-              step={1}
-              value={values[c.key] ?? SCORE_MIN}
-              onChange={(e) =>
-                setValues((v) => ({ ...v, [c.key]: Number(e.target.value) }))
-              }
-              className="w-full accent-primary"
-            />
-            <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-              <span className="truncate" title={c.hint}>
-                {c.hint}
-              </span>
+            <div
+              role="radiogroup"
+              aria-label={`${c.label} score`}
+              className="grid grid-cols-6 gap-1.5 sm:grid-cols-11 sm:gap-1"
+            >
+              {Array.from({ length: SCORE_MAX - SCORE_MIN + 1 }, (_, i) => SCORE_MIN + i).map((n) => {
+                const on = values[c.key] === n;
+                return (
+                  <button
+                    key={n}
+                    type="button"
+                    role="radio"
+                    aria-checked={on}
+                    disabled={readOnly}
+                    onClick={() => setValues((v) => ({ ...v, [c.key]: n }))}
+                    className={`h-11 rounded-md border text-sm font-medium tabular-nums transition-colors disabled:opacity-60 sm:h-9 sm:text-xs ${
+                      on
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "bg-background hover:bg-muted"
+                    }`}
+                  >
+                    {n}
+                  </button>
+                );
+              })}
+            </div>
+            {values[c.key] !== null ? (
+              <p className="text-xs leading-snug sm:text-[11px]">
+                <span className="font-medium">
+                  {SCORE_BANDS[bandIndex(values[c.key]!)].label}:
+                </span>{" "}
+                <span className="text-muted-foreground">
+                  {RUBRIC[c.key].levels[bandIndex(values[c.key]!)]}
+                </span>
+              </p>
+            ) : null}
+            <div className="flex items-start justify-between gap-2 text-[11px] text-muted-foreground">
+              <span title={c.hint}>{c.hint}</span>
               <span className="font-mono tabular-nums">
                 {values[c.key] ?? "–"}
                 {(values[c.key] ?? 0) * c.weight !== 0 || values[c.key] === 0
@@ -128,12 +163,16 @@ export function ScoreCard({
           value={comments}
           onChange={(e) => setComments(e.target.value)}
           placeholder="What stood out? What would you push them on?"
+          disabled={readOnly}
+          className="text-base sm:text-sm"
         />
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="text-sm">
-          {complete ? (
+          {confirming ? (
+            <span className="text-amber-500">You will not be able to edit this after submitting.</span>
+          ) : complete ? (
             <span className="font-mono font-medium tabular-nums">
               Weighted total {total.toFixed(2)} / {SCORE_MAX}
             </span>
@@ -143,10 +182,27 @@ export function ScoreCard({
             </span>
           )}
         </div>
-        <Button size="sm" onClick={save} disabled={busy || !complete}>
-          <Save className="size-4" />
-          {busy ? "Saving…" : existing ? "Update score" : "Submit score"}
-        </Button>
+        {readOnly ? (
+          <span className="text-sm text-muted-foreground">
+            {locked ? "Judging closed" : "Submitted — final"}
+          </span>
+        ) : judgeId || confirming ? (
+          <div className="flex items-center gap-2 [&>button]:h-11 [&>button]:flex-1 sm:[&>button]:h-8 sm:[&>button]:flex-none">
+            {confirming ? (
+              <Button size="sm" variant="ghost" onClick={() => setConfirming(false)}>
+                Back
+              </Button>
+            ) : null}
+            <Button size="sm" onClick={save} disabled={busy || !complete}>
+              <Save className="size-4" />
+              {busy ? "Saving…" : judgeId ? (existing ? "Update score" : "Save score") : "Confirm final submission"}
+            </Button>
+          </div>
+        ) : (
+          <Button size="sm" className="h-11 w-full sm:h-8 sm:w-auto" onClick={() => setConfirming(true)} disabled={!complete}>
+            <Save className="size-4" /> Submit score
+          </Button>
+        )}
       </div>
     </div>
   );

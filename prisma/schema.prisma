@@ -390,19 +390,25 @@ model Submission {
   @@map("submissions")
 }
 
-/// One row per judge per team. Criterion scores are 0–10; the weighted
-/// total (25/20/20/15/10/10) is recomputed on every write.
+/// One row per judge per team. Criterion scores are 0–10 and live in `criteria`
+/// (key → integer) so the rubric can change without a migration; the weighted
+/// total is recomputed from lib/site.ts CRITERIA on every write. The six legacy
+/// columns belong to the retired "agentic" rubric and are kept nullable so old
+/// rows survive.
 model Score {
   id                      String   @id @default(cuid())
   judgeId                 String
   teamId                  String
-  agenticCapability       Int
-  innovation              Int
-  technicalImplementation Int
-  problemRelevance        Int
-  userExperience          Int
-  demoPresentation        Int
+  agenticCapability       Int?
+  innovation              Int?
+  technicalImplementation Int?
+  problemRelevance        Int?
+  userExperience          Int?
+  demoPresentation        Int?
+  criteria                Json     @default("{}")
   totalWeightedScore      Float
+  /// Set when a super admin entered or edited this score instead of the judge.
+  overriddenById          String?
   comments                String   @default("")
   createdAt               DateTime @default(now())
   updatedAt               DateTime @updatedAt

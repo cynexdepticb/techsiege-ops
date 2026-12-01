@@ -242,10 +242,16 @@ export const volunteerSchema = z.object({
 });
 
 /** Binds a panel member to the teams they judge or mentor. */
-export const assignmentSchema = z.object({
-  panelId: z.string().min(1, "Choose a panel member"),
-  teamId: z.string().min(1, "Choose a team"),
-});
+export const assignmentSchema = z
+  .object({
+    panelId: z.string().min(1, "Choose a panel member"),
+    teamId: z.string().min(1).optional(),
+    trackId: z.string().min(1).optional(),
+  })
+  .refine((v) => Boolean(v.teamId) !== Boolean(v.trackId), {
+    message: "Choose either a team or a track",
+    path: ["teamId"],
+  });
 
 export const staffSchema = z.object({
   name: z.string().trim().min(2, "Enter their name").max(100),

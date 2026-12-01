@@ -93,6 +93,8 @@ type SourceTeam = {
   track_id: string;
   project_idea: string;
   created_at: Date;
+  /** The public site's own team code (TSG-XXXX). Null on rows that predate it. */
+  team_code: string | null;
   members: SourceMember[];
 };
 
@@ -102,6 +104,7 @@ async function readSourceTeams(source: Client): Promise<SourceTeam[]> {
   // connection's search_path would silently read the wrong schema.
   const { rows } = await source.query<SourceTeam & { members: unknown }>(
     `SELECT t.id, t.team_name, t.institution, t.city, t.track_id, t.project_idea, t.created_at,
+            to_jsonb(t) ->> 'team_code' AS team_code,
             COALESCE(
               json_agg(
                 json_build_object(
@@ -261,7 +264,14 @@ async function main() {
             return existing
               ? await prisma.team.update({ where: { id: existing.id }, data })
               : await prisma.team.create({
-                  data: { ...data, code: makeTeamCode(), qrToken: makeToken(18) },
+                  // Keep the code the team already holds from the public site
+                  // (TSG-XXXX); only mint an AGX- one when it has none or the
+                  // retry loop hit a collision.
+                  data: {
+                    ...data,
+                    code: attempt === 0 && src.team_code ? src.team_code.toUpperCase() : makeTeamCode(),
+                    qrToken: makeToken(18),
+                  },
                 });
           } catch (e) {
             const msg = (e as { message?: string }).message ?? "";

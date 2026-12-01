@@ -25,27 +25,34 @@ export async function POST(req: Request) {
 
   const parsed = assignmentSchema.safeParse(raw);
   if (!parsed.success) return zodFail(parsed.error as ZodError);
-  const { panelId, teamId } = parsed.data;
+  const { panelId, teamId, trackId } = parsed.data;
 
-  const [member, team] = await Promise.all([
+  const [member, team, track] = await Promise.all([
     prisma.panelMember.findUnique({
       where: { id: panelId },
       select: { id: true, name: true, kind: true, active: true },
     }),
-    prisma.team.findUnique({ where: { id: teamId }, select: { id: true, code: true } }),
+    teamId
+      ? prisma.team.findUnique({ where: { id: teamId }, select: { id: true, code: true } })
+      : null,
+    trackId
+      ? prisma.track.findUnique({ where: { id: trackId }, select: { id: true, name: true } })
+      : null,
   ]);
   if (!member) return fail(404, "Panel member not found.");
-  if (!team) return fail(404, "Team not found.");
+  if (teamId && !team) return fail(404, "Team not found.");
+  if (trackId && !track) return fail(404, "Track not found.");
+  if (trackId && member.kind !== "JUDGE") return fail(422, "Only judges are assigned by track.");
   if (!member.active) return fail(409, `${member.name} is marked inactive on the panel.`);
 
   const existing = await prisma.assignment.findFirst({
-    where: { panelId, teamId, trackId: null },
+    where: { panelId, teamId: teamId ?? null, trackId: trackId ?? null },
     select: { id: true },
   });
   if (existing) return NextResponse.json({ ok: true, unchanged: true, id: existing.id });
 
   const assignment = await prisma.assignment.create({
-    data: { panelId, teamId, trackId: null },
+    data: { panelId, teamId: teamId ?? null, trackId: trackId ?? null },
     select: { id: true },
   });
 
@@ -55,7 +62,7 @@ export async function POST(req: Request) {
     action: "assignment.create",
     entityType: "assignment",
     entityId: assignment.id,
-    after: { panel: member.name, kind: member.kind, team: team.code },
+    after: { panel: member.name, kind: member.kind, team: team?.code, track: track?.name },
   });
 
   return NextResponse.json({ ok: true, id: assignment.id });
@@ -77,6 +84,7 @@ export async function DELETE(req: Request) {
       id: true,
       panel: { select: { name: true } },
       team: { select: { code: true } },
+      track: { select: { name: true } },
     },
   });
   if (!before) return fail(404, "Assignment not found.");
@@ -89,7 +97,7 @@ export async function DELETE(req: Request) {
     action: "assignment.delete",
     entityType: "assignment",
     entityId: id,
-    before: { panel: before.panel.name, team: before.team?.code },
+    before: { panel: before.panel.name, team: before.team?.code, track: before.track?.name },
   });
 
   return NextResponse.json({ ok: true });

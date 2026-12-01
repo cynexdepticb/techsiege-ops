@@ -7,69 +7,81 @@ import { ScoreCard } from "@/components/judge/score-card";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { PageHeader, EmptyState } from "@/components/ui/fields";
-import { StatCard } from "@/components/charts/stat-card";
 import { formatNumber, relativeTime } from "@/lib/utils";
 import { getPortalFor } from "@/lib/portals";
-import { CheckCheck, ClipboardList, Hourglass } from "lucide-react";
+import { RubricGuide } from "@/components/judge/rubric-guide";
+import { readCriteria } from "@/lib/scoring";
+import { isJudgingLocked, judgeTrackIds } from "@/lib/judging";
+import Link from "next/link";
+import { Button } from "@/components/ui/button";
+import { CheckCheck, Search, ClipboardList, Hourglass } from "lucide-react";
 
 export const metadata: Metadata = { title: "My teams" };
 export const dynamic = "force-dynamic";
 
 /**
- * Judge portal. A judge only ever sees the teams assigned to them — the
- * assignment join table is the boundary, not a filter applied afterwards.
+ * Judge portal. Judges never get a browsable list of teams: they look a team up
+ * by its code. The lookup is always constrained to the judge's assigned tracks
+ * inside the query, so a code from another track simply finds nothing.
  */
-export default async function JudgePortalPage() {
+export default async function JudgePortalPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ q?: string | string[] }>;
+}) {
   const actor = await requireActor();
   if (actor.role !== "JUDGE") redirect(getPortalFor(actor.role) ?? "/admin");
   const member = await requirePanelMember(actor);
 
-  const assignments = await prisma.assignment.findMany({
-    where: { panelId: member.id, teamId: { not: null } },
-    select: {
-      id: true,
-      team: {
-        select: {
-          id: true,
-          name: true,
-          code: true,
-          college: true,
-          status: true,
-          track: { select: { name: true } },
-          submission: { select: { id: true, summary: true, screeningStatus: true } },
-          scores: {
-            where: { judgeId: member.id },
-            select: {
-              id: true,
-              totalWeightedScore: true,
-              updatedAt: true,
-              comments: true,
-              agenticCapability: true,
-              innovation: true,
-              technicalImplementation: true,
-              problemRelevance: true,
-              userExperience: true,
-              demoPresentation: true,
+  const sp = await searchParams;
+  const rawQ = Array.isArray(sp.q) ? sp.q[0] : sp.q;
+  // The "TSG-" prefix is fixed in the UI, but tolerate a judge pasting the full
+  // code. Strip it so the lookup is always against the part after the prefix.
+  const q = (rawQ ?? "").trim().replace(/^tsg-?/i, "").slice(0, 12);
+
+  const locked = await isJudgingLocked();
+  const trackIds = await judgeTrackIds(member.id);
+  const inScope = { trackId: { in: trackIds }, status: { not: "DISQUALIFIED" as const } };
+
+  const [assignedCount, scoredCount, assignedTracks, found] = await Promise.all([
+    trackIds.length ? prisma.team.count({ where: inScope }) : 0,
+    trackIds.length
+      ? prisma.team.count({ where: { ...inScope, scores: { some: { judgeId: member.id } } } })
+      : 0,
+    trackIds.length
+      ? prisma.track.findMany({ where: { id: { in: trackIds } }, select: { name: true } })
+      : [],
+    trackIds.length && q.length >= 2
+      ? prisma.team.findMany({
+          where: { ...inScope, code: { startsWith: `TSG-${q}`, mode: "insensitive" } },
+          orderBy: { code: "asc" },
+          take: 10,
+          select: {
+            id: true,
+            name: true,
+            code: true,
+            college: true,
+            status: true,
+            track: { select: { name: true } },
+            submission: { select: { id: true, summary: true, screeningStatus: true } },
+            scores: {
+              where: { judgeId: member.id },
+              select: {
+                id: true,
+                totalWeightedScore: true,
+                updatedAt: true,
+                comments: true,
+                criteria: true,
+              },
             },
           },
-        },
-      },
-    },
-    orderBy: { createdAt: "asc" },
-  });
+        })
+      : [],
+  ]);
 
-  const teams = assignments
-    .map((a) => a.team)
-    .filter((t): t is NonNullable<typeof t> => t !== null)
-    // Unscored first. A judge opening their portal wants the work still
-    // outstanding, not an alphabetical wall of finished teams.
-    .sort((a, b) => {
-      const byScore = (a.scores.length > 0 ? 1 : 0) - (b.scores.length > 0 ? 1 : 0);
-      return byScore || a.name.localeCompare(b.name);
-    });
-
-  const scored = teams.filter((t) => t.scores.length > 0).length;
-  const pending = teams.length - scored;
+  const teams = found;
+  const scored = scoredCount;
+  const pending = assignedCount - scoredCount;
 
   return (
     <PortalShell
@@ -77,34 +89,88 @@ export default async function JudgePortalPage() {
       email={member.email}
       roleLabel="Judge"
     >
-      <div className="p-4 sm:p-6 lg:p-8">
+      <div className="px-4 py-5 sm:p-6 lg:p-8">
         <PageHeader
           title="My teams"
-          description="Score each assigned team against the rubric. You can revise a score until results are announced."
+          description={`Teams in your assigned tracks${assignedTracks.length ? `: ${assignedTracks.map((t) => t.name).join(", ")}` : ""}. A submitted score is final — contact an admin to change it.`}
         />
 
-        <div className="mb-4 grid gap-4 sm:grid-cols-3">
-          <StatCard label="Assigned" value={formatNumber(teams.length)} hint="teams to score" />
-          <StatCard
-            label="Scored"
-            value={formatNumber(scored)}
-            hint={pending > 0 ? `${pending} to go` : "all done"}
-            tone={pending === 0 && teams.length > 0 ? "success" : "default"}
-          />
-          <StatCard
-            label="Remaining"
-            value={formatNumber(pending)}
-            hint={pending > 0 ? "unfinished" : "you're all set"}
-            tone={pending > 0 ? "warning" : "default"}
-          />
+        {locked ? (
+          <p className="mb-4 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">
+            Judging is closed — results have been finalised. Scores are read-only.
+          </p>
+        ) : null}
+
+        <dl className="mb-4 grid grid-cols-3 gap-2 sm:gap-4">
+          {[
+            { label: "In your tracks", value: assignedCount, tone: "" },
+            { label: "Scored", value: scored, tone: pending === 0 && assignedCount > 0 ? "text-success" : "" },
+            { label: "Remaining", value: pending, tone: pending > 0 ? "text-warning" : "" },
+          ].map((s) => (
+            <div key={s.label} className="rounded-lg border bg-card p-3 sm:p-5">
+              <dt className="text-[10px] font-medium uppercase leading-tight tracking-wide text-muted-foreground sm:text-xs">
+                {s.label}
+              </dt>
+              <dd className={`mt-1 text-2xl font-semibold tabular-nums sm:text-3xl ${s.tone}`}>
+                {formatNumber(s.value)}
+              </dd>
+            </div>
+          ))}
+        </dl>
+
+        <div className="mb-4">
+          <RubricGuide />
         </div>
 
-        {teams.length === 0 ? (
+        {trackIds.length === 0 ? (
           <EmptyState
-            title="No teams assigned yet"
-            description="The mentor/judge relations team will assign teams before the event."
+            title="No tracks assigned yet"
+            description="An admin will assign you to one or more tracks before the event."
           />
         ) : (
+          <>
+            <form method="get" role="search" className="mb-4 flex flex-col gap-2 sm:flex-row">
+              <label htmlFor="team-code" className="sr-only">
+                Team code (after TSG-)
+              </label>
+              <div className="flex h-11 w-full items-center rounded-md border border-input bg-background text-base focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30 sm:h-9 sm:max-w-sm sm:text-sm">
+                <span className="select-none pl-3 pr-1 font-mono text-muted-foreground">TSG-</span>
+                <input
+                  id="team-code"
+                  name="q"
+                  defaultValue={q}
+                  placeholder="QPE4"
+                  autoComplete="off"
+                  autoCapitalize="characters"
+                  spellCheck={false}
+                  maxLength={12}
+                  className="h-full min-w-0 flex-1 bg-transparent pr-3 font-mono uppercase outline-none placeholder:text-muted-foreground"
+                />
+              </div>
+              <Button type="submit" className="h-11 sm:h-9">
+                <Search className="size-4" /> Find team
+              </Button>
+              {q ? (
+                <Link
+                  href="/judge"
+                  className="inline-flex h-9 items-center px-2 text-sm text-muted-foreground hover:underline"
+                >
+                  Clear
+                </Link>
+              ) : null}
+            </form>
+
+            {q.length < 2 ? (
+              <EmptyState
+                title="Search for a team"
+                description="Enter the characters after TSG- to open that team and score it."
+              />
+            ) : teams.length === 0 ? (
+              <EmptyState
+                title={`No team found for TSG-${q.toUpperCase()}`}
+                description="Check the code. You can only open teams in your assigned tracks."
+              />
+            ) : (
           <div className="space-y-3">
             {teams.map((t) => (
               <Card key={t.id}>
@@ -136,12 +202,13 @@ export default async function JudgePortalPage() {
                   {/* Native disclosure: no client state, so the list stays
                       collapsed until asked and still works without JS. Open by
                       default only when there is nothing to fill in. */}
-                  <details open={t.scores.length === 0}>
+                  <details open={t.scores.length === 0 && !locked}>
                     <summary className="cursor-pointer list-none text-sm font-medium text-primary hover:underline">
-                      {t.scores.length === 0 ? "Score this team" : "Edit score"}
+                      {t.scores.length === 0 ? "Score this team" : "View submitted score"}
                     </summary>
                     <div className="mt-3">
                       <ScoreCard
+                        locked={locked}
                         teamId={t.id}
                         teamName={t.name}
                         existing={
@@ -150,14 +217,7 @@ export default async function JudgePortalPage() {
                                 id: t.scores[0].id,
                                 total: t.scores[0].totalWeightedScore,
                                 comments: t.scores[0].comments,
-                                values: {
-                                  agenticCapability: t.scores[0].agenticCapability,
-                                  innovation: t.scores[0].innovation,
-                                  technicalImplementation: t.scores[0].technicalImplementation,
-                                  problemRelevance: t.scores[0].problemRelevance,
-                                  userExperience: t.scores[0].userExperience,
-                                  demoPresentation: t.scores[0].demoPresentation,
-                                },
+                                values: readCriteria(t.scores[0].criteria),
                               }
                             : null
                         }
@@ -168,12 +228,13 @@ export default async function JudgePortalPage() {
               </Card>
             ))}
           </div>
+            )}
+          </>
         )}
 
         <p className="mt-4 flex items-center gap-1.5 text-xs text-muted-foreground">
           <ClipboardList className="size-3.5" />
-          You see only the teams assigned to you. Contact the panel team to change an
-          assignment.
+          You can only open teams in your assigned tracks, by team code. Contact an admin to change your tracks or a submitted score.
         </p>
       </div>
     </PortalShell>

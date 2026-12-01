@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -53,6 +54,7 @@ export function AssignmentEditor({
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  // Hooks above must run unconditionally; judges are handled after them.
   const [picked, setPicked] = useState<Set<string>>(new Set(assigned.map((a) => a.teamId)));
   const [query, setQuery] = useState("");
 
@@ -119,6 +121,18 @@ export function AssignmentEditor({
 
   const { add, remove } = changes();
 
+  // Judges are scoped by track, not by team — managed on the Evaluation page.
+  if (kind === PanelKind.JUDGE) {
+    return (
+      <Link
+        href="/admin/judging"
+        className="inline-flex h-8 items-center gap-1.5 rounded-md border px-3 text-sm hover:bg-muted"
+      >
+        <ListPlus className="size-4" /> Tracks
+      </Link>
+    );
+  }
+
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
@@ -133,9 +147,7 @@ export function AssignmentEditor({
         <DialogHeader>
           <DialogTitle>Teams for {memberName}</DialogTitle>
           <DialogDescription>
-            {kind === PanelKind.JUDGE
-              ? "Judges only see the teams listed here, and can only score those."
-              : "Mentors only see the teams listed here, and can only leave feedback on those."}
+            Mentors only see the teams listed here, and can only leave feedback on those.
           </DialogDescription>
         </DialogHeader>
 

@@ -17,6 +17,35 @@ export type NavItem = {
 /** Single source of truth for the sidebar. `lib/authz.ts` enforces access. */
 export const NAV: { group: string; items: NavItem[] }[] = [
   {
+    group: "Hackathon",
+    items: [
+      {
+        href: "/admin/problem-statements",
+        label: "Problem statements",
+        icon: "FileText",
+        roles: ["SUPER_ADMIN", "TEAM_LEAD"],
+        module: "problemStatements",
+        description: "Challenge briefs and team selections",
+      },
+      {
+        href: "/admin/judging",
+        label: "Evaluation",
+        icon: "Scale",
+        roles: ["SUPER_ADMIN", "TEAM_LEAD"],
+        module: "judging",
+        description: "Leaderboard, marks and score overrides",
+      },
+      {
+        href: "/admin/panel",
+        label: "Judges & assignments",
+        icon: "Users",
+        roles: ["SUPER_ADMIN", "TEAM_LEAD"],
+        module: "panel",
+        description: "Judge and mentor roster; mentor team assignments",
+      },
+    ],
+  },
+  {
     group: "Events",
     items: [
       {

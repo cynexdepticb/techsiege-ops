@@ -4,8 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { fail, zodFail } from "@/lib/http";
 import { getActor } from "@/lib/guards";
 import { scoreSchema } from "@/lib/validation";
-import { CRITERIA } from "@/lib/site";
-import { audit } from "@/lib/audit";
+import { AlreadySubmittedError, canJudgeTeam, isJudgingLocked, saveScore } from "@/lib/judging";
 
 export const dynamic = "force-dynamic";
 
@@ -15,7 +14,8 @@ export const dynamic = "force-dynamic";
  * Three checks matter here, in order:
  *  1. the caller is a judge (staff cannot post scores on someone's behalf),
  *  2. they hold a PanelMember record (a judge login without one is misconfigured),
- *  3. they are assigned to the team being scored.
+ *  3. the team is in one of their assigned tracks,
+ *  4. they have not already submitted for that team (submissions are final).
  *
  * The weighted total is recomputed here from the submitted raw scores. The
  * client also shows a running total, but that is a preview — if the two ever
@@ -47,67 +47,29 @@ export async function POST(req: Request) {
   if (!parsed.success) return zodFail(parsed.error as ZodError);
   const input = parsed.data;
 
-  // The assignment is the authorisation boundary: a judge cannot score a team
-  // they were not given, even by guessing a valid team id.
-  const assignment = await prisma.assignment.findFirst({
-    where: { panelId: member.id, teamId: input.teamId },
-    select: { id: true },
-  });
-  if (!assignment) {
-    return fail(403, "You are not assigned to that team.");
+  // Track assignment is the authorisation boundary: a judge can only score
+  // teams in the tracks they were given, even with a valid guessed team id.
+  if (!(await canJudgeTeam(member.id, input.teamId))) {
+    return fail(403, "That team is not in one of your assigned tracks.");
   }
 
-  const total = CRITERIA.reduce(
-    (sum, c) => sum + Number(input[c.key]) * c.weight,
-    0,
-  );
+  if (await isJudgingLocked()) {
+    return fail(423, "Judging is closed — results have been finalised.");
+  }
 
-  const before = await prisma.score.findFirst({
-    where: { judgeId: member.id, teamId: input.teamId },
-    select: { id: true, totalWeightedScore: true },
-  });
-
-  const score = await prisma.score.upsert({
-    where: { judgeId_teamId: { judgeId: member.id, teamId: input.teamId } },
-    create: {
-      judgeId: member.id,
-      teamId: input.teamId,
-      agenticCapability: input.agenticCapability,
-      innovation: input.innovation,
-      technicalImplementation: input.technicalImplementation,
-      problemRelevance: input.problemRelevance,
-      userExperience: input.userExperience,
-      demoPresentation: input.demoPresentation,
-      totalWeightedScore: Math.round(total * 100) / 100,
-      comments: input.comments,
-    },
-    update: {
-      agenticCapability: input.agenticCapability,
-      innovation: input.innovation,
-      technicalImplementation: input.technicalImplementation,
-      problemRelevance: input.problemRelevance,
-      userExperience: input.userExperience,
-      demoPresentation: input.demoPresentation,
-      totalWeightedScore: Math.round(total * 100) / 100,
-      comments: input.comments,
-    },
-    select: { id: true, totalWeightedScore: true },
-  });
-
-  await audit({
-    actorId: actor.id,
-    actorEmail: actor.email,
-    action: before ? "score.update" : "score.create",
-    entityType: "score",
-    entityId: score.id,
-    before: before ? { totalWeightedScore: before.totalWeightedScore } : undefined,
-    after: { teamId: input.teamId, totalWeightedScore: score.totalWeightedScore },
-  });
+  let result;
+  try {
+    result = await saveScore({ judgeId: member.id, input, actor, overridden: false });
+  } catch (e) {
+    if (e instanceof AlreadySubmittedError) return fail(409, e.message);
+    throw e;
+  }
+  const { score, created } = result;
 
   return NextResponse.json({
     ok: true,
     score,
-    created: !before,
+    created,
     total: score.totalWeightedScore,
   });
 }

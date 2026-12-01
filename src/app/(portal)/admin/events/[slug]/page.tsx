@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import { requireModule } from "@/lib/guards";
 import { prisma } from "@/lib/prisma";
-import { displayedTeamCount, findFestEvent } from "@/lib/fest-events";
+import { displayedTeamCount, findFestEvent, teamSizeLimits } from "@/lib/fest-events";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { RegistrationQueue } from "@/components/events/registration-queue";
 
@@ -26,7 +26,7 @@ type Registration = {
   member_count: number;
   leader_name: string | null;
   leader_email: string | null;
-  members: { name: string; email: string; phone: string; branchYear: string; isLead: boolean }[];
+  members: { id: string; name: string; email: string; phone: string; branchYear: string; isLead: boolean }[];
   project_profile: {
     problemStatementId: string; problemStatementTitle: string; projectTitle: string; solutionSummary: string; targetUsers: string;
     techStack: string[]; architecture: string; keyFeatures: string; dataAndApis: string;
@@ -66,6 +66,7 @@ export default async function EventOpsPage({ params }: { params: Promise<{ slug:
       COALESCE(
         jsonb_agg(
           jsonb_build_object(
+            'id', m.id,
             'name', m.full_name,
             'email', m.email,
             'phone', m.phone,
@@ -140,6 +141,8 @@ export default async function EventOpsPage({ params }: { params: Promise<{ slug:
               leaderEmail: registration.leader_email,
               trackId: registration.track_id,
               memberCount: registration.member_count,
+              minMembers: teamSizeLimits(event.slug).min,
+              maxMembers: teamSizeLimits(event.slug).max,
               members: registration.members,
               registrationStatus: registration.registration_status,
               paymentStatus: registration.payment_status,
