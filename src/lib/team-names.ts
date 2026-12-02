@@ -1,15 +1,8 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
+import { normalizeTeamName } from "@/lib/normalize-team-name";
 
-/** Same name after harmless formatting differences are removed. */
-export function normalizeTeamName(value: string) {
-  return value
-    .normalize("NFKC")
-    .toLocaleLowerCase("en-IN")
-    .replace(/[^\p{L}\p{N}]+/gu, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-}
+export { normalizeTeamName } from "@/lib/normalize-team-name";
 
 /**
  * Checks both registration sources. Ops registrations live in ops.teams, while

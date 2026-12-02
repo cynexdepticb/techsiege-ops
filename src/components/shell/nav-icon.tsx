@@ -1,5 +1,6 @@
 import {
   BadgeCheck,
+  Building2,
   ChartNoAxesCombined,
   Compass,
   FileText,
@@ -19,6 +20,7 @@ import {
 /** Icon registry so nav config can stay a plain serialisable object. */
 const REGISTRY: Record<string, LucideIcon> = {
   BadgeCheck,
+  Building2,
   ChartNoAxesCombined,
   Compass,
   FileText,
