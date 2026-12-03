@@ -54,7 +54,7 @@ export const NAV: { group: string; items: NavItem[] }[] = [
         icon: "Building2",
         roles: ["SUPER_ADMIN", "TEAM_LEAD"],
         module: "teams",
-        description: "Allocate Hackathon and CTF teams to rooms of 24",
+        description: "Allocate Hackathon and CTF teams to rooms of 23",
       },
       {
         href: "/admin/events/hackathon",

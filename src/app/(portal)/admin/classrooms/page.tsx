@@ -12,7 +12,7 @@ import { prisma } from "@/lib/prisma";
 export const metadata: Metadata = { title: "Classroom allocation" };
 export const dynamic = "force-dynamic";
 
-const CLASSROOM_CAPACITY = 24;
+const CLASSROOM_CAPACITY = 23;
 const ALLOCATION_EVENTS = {
   hackathon: "Hackathon",
   ctf: "CTF",
@@ -75,7 +75,7 @@ export default async function ClassroomAllocationPage({ searchParams }: { search
       <div className="ops-page">
         <PageHeader
           title={`${eventName} classroom allocation`}
-          description={`Confirmed, payment-verified ${eventName} teams are allocated with a maximum of 24 per classroom. Teams with the same normalized name are always placed in different classrooms.`}
+          description={`Confirmed, payment-verified ${eventName} teams are allocated with a maximum of ${CLASSROOM_CAPACITY} per classroom. Teams with the same normalized name are always placed in different classrooms.`}
           actions={<div className="flex gap-2" aria-label="Choose event">
             {(Object.entries(ALLOCATION_EVENTS) as [AllocationEvent, string][]).map(([slug, name]) => (
               <Button key={slug} asChild variant={eventSlug === slug ? "default" : "outline"} size="sm">

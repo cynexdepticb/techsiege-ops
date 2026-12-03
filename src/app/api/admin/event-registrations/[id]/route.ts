@@ -149,53 +149,91 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
   const changes = describeChanges({ members: memberChanges, added: addedPeople, removed: removedPeople });
   if (changes.length === 0) return NextResponse.json({ ok: true, unchanged: true, mirrored: false });
 
-  await prisma.$transaction(async (tx) => {
-    await tx.$executeRaw`UPDATE public.teams SET updated_at = now() WHERE id = ${id}::uuid`;
-    // Order matters for the unique-email index: free removed addresses first,
-    // then update in place, then insert newcomers.
-    for (const m of removed) {
-      await tx.$executeRaw`DELETE FROM public.members WHERE id = ${m.id}::uuid AND team_id = ${id}::uuid`;
-    }
-    for (const m of kept) {
-      await tx.$executeRaw`UPDATE public.members SET full_name = ${m.name}, email = ${m.email}, phone = ${m.phone}, branch_year = ${m.branchYear} WHERE id = ${m.id!}::uuid AND team_id = ${id}::uuid`;
-    }
-    for (const m of added) {
-      await tx.$executeRaw`INSERT INTO public.members (team_id, is_lead, full_name, email, phone, branch_year) VALUES (${id}::uuid, false, ${m.name}, ${m.email}, ${m.phone}, ${m.branchYear})`;
-    }
-    if (opsTeam) {
-      const lead = kept.find((m) => byId.get(m.id!)?.is_lead);
-      await tx.team.update({
-        where: { id: opsTeam.id },
-        data: lead ? { contactName: lead.name, contactEmail: lead.email, contactPhone: lead.phone } : {},
-      });
+  // A direct row-by-row update cannot swap two members' email addresses:
+  // the first UPDATE collides with the second member before their address has
+  // been moved. Give every changing member a transaction-local placeholder,
+  // then write all final addresses after the unique slots have been released.
+  const changingEmails = kept.filter((m) => {
+    const old = byId.get(m.id!)!;
+    return old.email.toLowerCase() !== m.email;
+  });
+
+  try {
+    await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`UPDATE public.teams SET updated_at = now() WHERE id = ${id}::uuid`;
+      // Order matters for the unique-email index: free removed addresses first,
+      // park changing addresses, then apply final values and insert newcomers.
       for (const m of removed) {
-        await tx.participant.deleteMany({ where: { teamId: opsTeam.id, email: m.email.toLowerCase() } });
+        await tx.$executeRaw`DELETE FROM public.members WHERE id = ${m.id}::uuid AND team_id = ${id}::uuid`;
       }
+      for (const m of changingEmails) {
+        const placeholder = `registration-edit+${m.id}@invalid.local`;
+        await tx.$executeRaw`UPDATE public.members SET email = ${placeholder} WHERE id = ${m.id!}::uuid AND team_id = ${id}::uuid`;
+      }
+
+      // The mirrored ops.participants table also has a unique email index and
+      // therefore needs the same two-phase treatment for swaps.
+      if (opsTeam) {
+        for (const m of changingEmails) {
+          const old = byId.get(m.id!)!;
+          const match = opsParticipants.find((p) => p.email.toLowerCase() === old.email.toLowerCase());
+          if (match) {
+            const placeholder = `registration-edit+${match.id}@invalid.local`;
+            await tx.participant.update({ where: { id: match.id }, data: { email: placeholder } });
+          }
+        }
+      }
+
       for (const m of kept) {
-        const old = byId.get(m.id!)!;
-        const match = opsParticipants.find((p) => p.email.toLowerCase() === old.email.toLowerCase());
-        if (match) {
-          await tx.participant.update({
-            where: { id: match.id },
-            data: { name: m.name, email: m.email, phone: m.phone, year: m.branchYear },
+        await tx.$executeRaw`UPDATE public.members SET full_name = ${m.name}, email = ${m.email}, phone = ${m.phone}, branch_year = ${m.branchYear} WHERE id = ${m.id!}::uuid AND team_id = ${id}::uuid`;
+      }
+      for (const m of added) {
+        await tx.$executeRaw`INSERT INTO public.members (team_id, is_lead, full_name, email, phone, branch_year) VALUES (${id}::uuid, false, ${m.name}, ${m.email}, ${m.phone}, ${m.branchYear})`;
+      }
+      if (opsTeam) {
+        const lead = kept.find((m) => byId.get(m.id!)?.is_lead);
+        await tx.team.update({
+          where: { id: opsTeam.id },
+          data: lead ? { contactName: lead.name, contactEmail: lead.email, contactPhone: lead.phone } : {},
+        });
+        for (const m of removed) {
+          await tx.participant.deleteMany({ where: { teamId: opsTeam.id, email: m.email.toLowerCase() } });
+        }
+        for (const m of kept) {
+          const old = byId.get(m.id!)!;
+          const match = opsParticipants.find((p) => p.email.toLowerCase() === old.email.toLowerCase());
+          if (match) {
+            await tx.participant.update({
+              where: { id: match.id },
+              data: { name: m.name, email: m.email, phone: m.phone, year: m.branchYear },
+            });
+          }
+        }
+        for (const m of added) {
+          await tx.participant.create({
+            data: {
+              name: m.name,
+              email: m.email,
+              phone: m.phone,
+              college: before.institution,
+              year: m.branchYear,
+              role: "MEMBER",
+              teamId: opsTeam.id,
+            },
           });
         }
       }
-      for (const m of added) {
-        await tx.participant.create({
-          data: {
-            name: m.name,
-            email: m.email,
-            phone: m.phone,
-            college: before.institution,
-            year: m.branchYear,
-            role: "MEMBER",
-            teamId: opsTeam.id,
-          },
-        });
-      }
+    });
+  } catch (error) {
+    const databaseError = error as { code?: string; message?: string };
+    if (
+      (databaseError.code === "P2002" || databaseError.code === "P2010") &&
+      /unique|duplicate/i.test(databaseError.message ?? "")
+    ) {
+      return fail(409, "One of these email addresses is already registered. Refresh the team and try again.");
     }
-  });
+    throw error;
+  }
 
   await audit({
     actorId: auth.actor.id,
