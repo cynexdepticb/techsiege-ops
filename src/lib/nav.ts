@@ -28,12 +28,12 @@ export const NAV: { group: string; items: NavItem[] }[] = [
         description: "Challenge briefs and team selections",
       },
       {
-        href: "/admin/judging",
-        label: "Evaluation",
+        href: "/admin/evaluation",
+        label: "Evaluation workspace",
         icon: "Scale",
         roles: ["SUPER_ADMIN", "TEAM_LEAD"],
         module: "judging",
-        description: "Leaderboard, marks and score overrides",
+        description: "Team project information and evaluation readiness",
       },
       {
         href: "/admin/panel",
@@ -49,14 +49,6 @@ export const NAV: { group: string; items: NavItem[] }[] = [
     group: "Events",
     items: [
       {
-        href: "/admin/classrooms",
-        label: "Classroom allocation",
-        icon: "Building2",
-        roles: ["SUPER_ADMIN", "TEAM_LEAD"],
-        module: "teams",
-        description: "Allocate Hackathon and CTF teams to rooms of 23",
-      },
-      {
         href: "/admin/events/hackathon",
         label: "Hackathon",
         icon: "Compass",
@@ -69,20 +61,6 @@ export const NAV: { group: string; items: NavItem[] }[] = [
         icon: "Compass",
         roles: ["SUPER_ADMIN", "TEAM_LEAD"],
         description: "CTF registrations and payment queue",
-      },
-      {
-        href: "/admin/events/circuit-breaker",
-        label: "Circuit Breaker",
-        icon: "Compass",
-        roles: ["SUPER_ADMIN", "TEAM_LEAD"],
-        description: "Circuit Breaker registrations and payment queue",
-      },
-      {
-        href: "/admin/events/crack-the-code",
-        label: "Crack the Code",
-        icon: "Compass",
-        roles: ["SUPER_ADMIN", "TEAM_LEAD"],
-        description: "Crack the Code registrations and payment queue",
       },
       {
         href: "/admin/events/e-sports",

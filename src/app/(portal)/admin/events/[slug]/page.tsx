@@ -7,6 +7,8 @@ import { RegistrationQueue } from "@/components/events/registration-queue";
 
 export const dynamic = "force-dynamic";
 
+const REMOVED_EVENT_PAGES = new Set(["circuit-breaker", "crack-the-code"]);
+
 type Registration = {
   id: string;
   team_code: string;
@@ -40,6 +42,7 @@ type Registration = {
 export default async function EventOpsPage({ params }: { params: Promise<{ slug: string }> }) {
   await requireModule("teams");
   const { slug } = await params;
+  if (REMOVED_EVENT_PAGES.has(slug)) notFound();
   const event = findFestEvent(slug);
   if (!event) notFound();
 

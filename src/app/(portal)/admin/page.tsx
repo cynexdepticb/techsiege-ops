@@ -27,10 +27,12 @@ const STATUS_LABELS: Record<string, string> = {
   REJECTED: "Rejected",
 };
 
+const OPS_EVENT_IDS = new Set(["hackathon", "ctf", "e-sports"]);
+
 export default async function AnalyticsPage() {
   await requireActor();
   const { headline, eventStats, daily, paymentMix, registrationMix, colleges, sizes } = await getPublicRegistrationAnalytics(30);
-  const displayedEventStats = eventStats.map((event) => ({
+  const displayedEventStats = eventStats.filter((event) => OPS_EVENT_IDS.has(event.id)).map((event) => ({
     ...event,
     teams: displayedTeamCount(event.id, event.teams),
     verified: displayedTeamCount(event.id, event.verified),
@@ -59,7 +61,7 @@ export default async function AnalyticsPage() {
         </CardHeader>
         <CardContent className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
           {displayedEventStats.map((event, index) => {
-            const definition = FEST_EVENTS[index];
+            const definition = FEST_EVENTS.find((item) => item.slug === event.id)!;
             return (
               <Link key={event.id} href={`/admin/events/${event.id}`} className="group border border-border bg-muted/20 p-4 transition-colors hover:border-primary/60 hover:bg-muted/40" style={{ borderTopColor: definition.accent, borderTopWidth: 3 }}>
                 <div className="flex items-start justify-between gap-3">
@@ -99,7 +101,7 @@ export default async function AnalyticsPage() {
             <ul className="mt-2 space-y-2">
               {displayedEventStats.map((event, index) => (
                 <li key={event.id} className="flex items-center gap-2 text-sm">
-                  <span className="size-2 shrink-0" style={{ backgroundColor: FEST_EVENTS[index].accent }} />
+                  <span className="size-2 shrink-0" style={{ backgroundColor: FEST_EVENTS.find((item) => item.slug === event.id)?.accent }} />
                   <span className="min-w-0 flex-1 truncate text-muted-foreground">{event.name}</span>
                   <span className="tabular-nums">{event.teams}</span>
                 </li>
