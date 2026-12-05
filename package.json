@@ -16,6 +16,7 @@
     "db:studio": "prisma studio",
     "db:sync-registrations": "tsx scripts/sync-registrations.ts",
     "db:sync-templates": "tsx scripts/sync-templates.ts",
+    "pdf:final-judge-evaluation": "tsx scripts/generate-final-judge-evaluation.ts",
     "setup": "prisma generate && prisma migrate deploy && prisma db seed"
   },
   "dependencies": {

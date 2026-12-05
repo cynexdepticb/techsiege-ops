@@ -123,11 +123,11 @@ export type SubmissionInput = z.infer<typeof submissionSchema>;
 
 /* ────────────────────────────── scoring ────────────────────────────── */
 
-const criterion = z.coerce
-  .number()
-  .int("Use a whole number")
+const criterion = z
+  .preprocess((v) => (typeof v === "string" && v.trim() === "" ? undefined : v), z.coerce.number({ error: "Enter a score" }))
+  .pipe(z.number()  .int("Use a whole number")
   .min(SCORE_MIN, `Minimum ${SCORE_MIN}`)
-  .max(SCORE_MAX, `Maximum ${SCORE_MAX}`);
+  .max(SCORE_MAX, `Maximum ${SCORE_MAX}`));
 
 export const scoreSchema = z.object({
   teamId: z.string().min(1),

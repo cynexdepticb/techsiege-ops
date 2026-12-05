@@ -89,7 +89,7 @@ export async function canJudgeTeam(panelId: string, teamId: string): Promise<boo
   const trackIds = await judgeTrackIds(panelId);
   if (trackIds.length === 0) return false;
   const team = await prisma.team.findFirst({
-    where: { id: teamId, trackId: { in: trackIds } },
+    where: { id: teamId, trackId: { in: trackIds }, status: { not: "DISQUALIFIED" } },
     select: { id: true },
   });
   return Boolean(team);

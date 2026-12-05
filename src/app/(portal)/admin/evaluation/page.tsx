@@ -37,17 +37,24 @@ export default async function EvaluationWorkspacePage() {
       p.repository_url,
       p.demo_url,
       p.deployment_url,
+      f.score::float8 AS first_round_score,
+      f.max_score::int AS first_round_max_score,
+      f.rationale AS first_round_rationale,
       s.score::float8 AS second_round_score,
       s.max_score::int AS second_round_max_score,
       s.rationale AS second_round_rationale,
       s.criteria AS second_round_criteria
       ,r.score::float8 AS third_round_score,
       r.max_score::int AS third_round_max_score,
-      r.rationale AS third_round_rationale
+      r.rationale AS third_round_rationale,
+      fr.score::float8 AS final_round_score,
+      fr.max_score::int AS final_round_max_score
     FROM public.teams t
     LEFT JOIN public.hackathon_project_profiles p ON p.team_id = t.id
+    LEFT JOIN public.hackathon_round_scores f ON f.team_id = t.id AND f.round = 'FIRST_ROUND'
     LEFT JOIN public.hackathon_round_scores s ON s.team_id = t.id AND s.round = 'SECOND_ROUND'
     LEFT JOIN public.hackathon_round_scores r ON r.team_id = t.id AND r.round = 'THIRD_ROUND'
+    LEFT JOIN public.hackathon_round_scores fr ON fr.team_id = t.id AND fr.round = 'FINAL_ROUND'
     WHERE t.event_slug = 'hackathon' AND t.registration_status <> 'CANCELLED'
     ORDER BY t.team_code ASC, t.team_name ASC
   `;
